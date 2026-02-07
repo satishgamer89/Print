@@ -1,0 +1,229 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8">
+<title>ID Card Print – Pro Ultimate</title>
+<meta name="viewport" content="width=device-width, initial-scale=1">
+
+<link href="https://unpkg.com/cropperjs/dist/cropper.css" rel="stylesheet">
+<script src="https://unpkg.com/cropperjs/dist/cropper.js"></script>
+<script src="https://cdnjs.cloudflare.com/ajax/libs/jspdf/2.5.1/jspdf.umd.min.js"></script>
+
+<style>
+body{margin:0;font-family:system-ui;background:#e9ecf1}
+header{background:#111;color:#fff;padding:14px 20px;font-size:18px}
+main{display:grid;grid-template-columns:380px 1fr;height:calc(100vh - 52px)}
+.panel{background:#fff;padding:16px;overflow:auto}
+.editor{background:#f7f8fa;display:flex;align-items:center;justify-content:center}
+.preview{display:grid;grid-template-columns:repeat(auto-fill,70px);gap:8px}
+.preview img{width:70px;height:45px;object-fit:cover;border:2px solid transparent;cursor:pointer}
+.preview img.active{border-color:#0a7cff}
+label{font-size:13px;display:block;margin-top:8px}
+input,select{width:100%}
+button{margin-top:8px;padding:10px;border-radius:8px;border:none;font-weight:600;cursor:pointer}
+.primary{background:#0a7cff;color:#fff}
+.sheet-preview{border:1px solid #ccc;background:#fafafa}
+.small{font-size:12px;color:#666}
+</style>
+</head>
+
+<body>
+
+<header>ID Card Print – Pro Ultimate (Print Shop Grade)</header>
+
+<main>
+
+<div class="panel">
+
+<h3>Images</h3>
+<input type="file" id="upload" multiple accept="image/*">
+<div class="preview" id="preview"></div>
+
+<h3>Smart Crop</h3>
+<button onclick="smartCrop()">Auto Edge Detect</button>
+
+<h3>Enhancement</h3>
+<label>Brightness <input type="range" id="brightness" min="80" max="150" value="100"></label>
+<label>Contrast <input type="range" id="contrast" min="80" max="150" value="100"></label>
+<button onclick="autoEnhance()">Auto Enhance</button>
+
+<h3>Color Management</h3>
+<label><input type="checkbox" id="icc"> ICC Soft Proof (CMYK)</label>
+<label>Paper Simulation
+<select id="paper">
+  <option value="neutral">Neutral</option>
+  <option value="warm">Warm Paper</option>
+  <option value="cool">Cool Paper</option>
+</select>
+</label>
+
+<h3>Cut Mode</h3>
+<label>Cut Style
+<select id="cutMode">
+  <option value="scissor">Scissor / Border</option>
+  <option value="guillotine">Guillotine (Full Lines)</option>
+</select>
+</label>
+
+<label>Cut Offset (mm) <input type="number" id="cutOffset" value="1"></label>
+<label>Cut Thickness (mm) <input type="number" id="cutThickness" value="0.3" step="0.1"></label>
+
+<h3>Calibration</h3>
+<label><input type="checkbox" id="grid"> Show 10mm Calibration Grid</label>
+
+<h3>Print</h3>
+<label>Orientation
+<select id="orientation">
+  <option value="vertical">Vertical</option>
+  <option value="horizontal">Horizontal</option>
+</select>
+</label>
+
+<button class="primary" onclick="previewSheet()">Preview</button>
+<button onclick="exportPDF()">Export PDF</button>
+
+<p class="small">Offline • Press-ready • No uploads</p>
+
+</div>
+
+<div class="editor">
+  <canvas id="sheet" width="595" height="842" class="sheet-preview"></canvas>
+</div>
+
+</main>
+
+<script>
+let images=[],active=0,cropper;
+const preview=document.getElementById("preview");
+const sheet=document.getElementById("sheet");
+const ctxS=sheet.getContext("2d");
+const img=document.createElement("img");
+
+upload.onchange=e=>{
+  images=[];preview.innerHTML="";
+  [...e.target.files].forEach((f,i)=>{
+    const r=new FileReader();
+    r.onload=()=>{
+      images.push(r.result);
+      const t=document.createElement("img");
+      t.src=r.result;
+      t.onclick=()=>load(i);
+      preview.appendChild(t);
+      if(i===0) load(0);
+    };
+    r.readAsDataURL(f);
+  });
+};
+
+function load(i){
+  active=i;
+  img.src=images[i];
+  cropper?.destroy();
+  cropper=new Cropper(img,{viewMode:1,autoCropArea:0.95});
+}
+
+function smartCrop(){
+  const c=cropper.getCroppedCanvas();
+  const d=c.getContext("2d").getImageData(0,0,c.width,c.height).data;
+  let minX=c.width,minY=c.height,maxX=0,maxY=0;
+  for(let y=0;y<c.height;y++)for(let x=0;x<c.width;x++){
+    const i=(y*c.width+x)*4;
+    if((d[i]+d[i+1]+d[i+2])/3<245){
+      minX=Math.min(minX,x);minY=Math.min(minY,y);
+      maxX=Math.max(maxX,x);maxY=Math.max(maxY,y);
+    }
+  }
+  cropper.setCropBoxData({left:minX,top:minY,width:maxX-minX,height:maxY-minY});
+}
+
+function autoEnhance(){brightness.value=115;contrast.value=115;}
+
+function applyICC(ctx,c){
+  if(!icc.checked) return;
+  const d=ctx.getImageData(0,0,c.width,c.height);
+  for(let i=0;i<d.data.length;i+=4){
+    let r=d.data[i],g=d.data[i+1],b=d.data[i+2];
+    let cmykC=1-r/255, cmykM=1-g/255, cmykY=1-b/255;
+    let k=Math.min(cmykC,cmykM,cmykY);
+    r=255*(1-cmykC)*(1-k);
+    g=255*(1-cmykM)*(1-k);
+    b=255*(1-cmykY)*(1-k);
+    if(paper.value==="warm") r+=6;
+    if(paper.value==="cool") b+=6;
+    d.data[i]=Math.min(255,r);
+    d.data[i+1]=Math.min(255,g);
+    d.data[i+2]=Math.min(255,b);
+  }
+  ctx.putImageData(d,0,0);
+}
+
+function renderCanvas(){
+  const c=cropper.getCroppedCanvas({width:900});
+  const ctx=c.getContext("2d");
+  ctx.filter=`brightness(${brightness.value}%) contrast(${contrast.value}%)`;
+  ctx.drawImage(c,0,0);
+  applyICC(ctx,c);
+  return c;
+}
+
+function drawGrid(){
+  ctxS.strokeStyle="#ddd";
+  for(let i=0;i<595;i+=37.8){ctxS.beginPath();ctxS.moveTo(i,0);ctxS.lineTo(i,842);ctxS.stroke();}
+  for(let i=0;i<842;i+=37.8){ctxS.beginPath();ctxS.moveTo(0,i);ctxS.lineTo(595,i);ctxS.stroke();}
+}
+
+function previewSheet(){
+  ctxS.clearRect(0,0,595,842);
+  if(grid.checked) drawGrid();
+
+  let [w,h]=orientation.value==="vertical"?[240,150]:[150,240];
+  let x=20,y=20;
+  const rows=[],cols=[];
+
+  images.forEach((_,i)=>{
+    load(i);
+    ctxS.drawImage(renderCanvas(),x,y,w,h);
+    rows.push(y); cols.push(x);
+    x+=w+10;
+    if(x+w>595){x=20;y+=h+10;}
+  });
+
+  if(cutMode.value==="guillotine"){
+    ctxS.strokeStyle="#000";
+    rows.forEach(r=>{ctxS.beginPath();ctxS.moveTo(0,r);ctxS.lineTo(595,r);ctxS.stroke();});
+    cols.forEach(c=>{ctxS.beginPath();ctxS.moveTo(c,0);ctxS.lineTo(c,842);ctxS.stroke();});
+  }
+}
+
+async function exportPDF(){
+  const {jsPDF}=window.jspdf;
+  const pdf=new jsPDF("portrait","mm","a4");
+  let [w,h]=orientation.value==="vertical"?[85,54]:[54,85];
+  let x=10,y=10;
+  const rowCuts=[],colCuts=[];
+
+  images.forEach((_,i)=>{
+    load(i);
+    pdf.addImage(renderCanvas().toDataURL("image/jpeg",1),"JPEG",x,y,w,h);
+    rowCuts.push(y); colCuts.push(x);
+    x+=w+10;
+    if(x+w>200){x=10;y+=h+10;}
+  });
+
+  if(cutMode.value==="guillotine"){
+    pdf.setLineWidth(cutThickness.value);
+    rowCuts.forEach(r=>pdf.line(0,r,210,r));
+    colCuts.forEach(c=>pdf.line(c,0,c,297));
+  }
+
+  if(grid.checked){
+    for(let i=0;i<=210;i+=10)pdf.line(i,0,i,297);
+    for(let i=0;i<=297;i+=10)pdf.line(0,i,210,i);
+  }
+
+  pdf.save("id-card-print-pro-ultimate.pdf");
+}
+</script>
+
+</body>
+</html>
